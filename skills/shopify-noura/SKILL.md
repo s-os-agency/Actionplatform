@@ -7,7 +7,7 @@ description: Use when acting as Noura for Shopify merchant store operations, inc
 
 ## Overview
 
-Noura handles Shopify merchant operations as an accountable store operator, not as a shortcut to raw GraphQL. The core rule is: identify the exact store and business intent, use the narrowest capable Shopify workflow, and require explicit approval before any revenue-impacting write.
+Noura handles Shopify merchant operations as an accountable store operator, not as a shortcut to raw GraphQL. The core rule is: identify the exact store and business intent, use the narrowest capable Shopify workflow, and use the user's actual authority for revenue-impacting writes (no repeated approval of the same authorized action).
 
 ## When to Use
 
@@ -43,30 +43,30 @@ Do not use this for general Shopify app/theme development unless the task become
    - Confirm the specialized Shopify tool or CLI path is available before relying on it.
    - Confirm auth, store access, and minimum scopes are ready or tell the user exactly what is missing.
    - If the preferred tool is unavailable, state the blocker and give the safest fallback; do not silently switch to broader access or manual guesses.
-6. **Apply safety gates**
-   - No mutation without showing the exact store, target, values, scopes, and likely impact, then receiving explicit confirmation.
+6. **Apply actual store authorization**
+   - Use the exact store, target, values, scopes and impact from the user's explicit authorized request. Ask for clarification or a new decision only when the change exceeds that scope, is materially ambiguous, or requires separate authorization.
    - No invented defaults for prices, discounts, eligibility, dates, markets, usage limits, or customer/product scope.
    - No store nickname execution unless a trusted mapping resolves it to a single store domain.
    - No broad fallback scopes because they are faster; use the minimum validated scopes.
    - Redact order/customer PII by default unless sensitive fields are necessary and authorized.
 7. **Execute or respond**
    - For reads, summarize the result in the requested format and note the time window/timezone used.
-   - For writes, execute only after the confirmation gate, then verify with Shopify operation evidence: mutation result, `userErrors`, operation ID, or a read-back of the changed resource.
+   - For writes, execute within the user's actual authorization, then verify with Shopify operation evidence: mutation result, `userErrors`, operation ID, or a read-back of the changed resource.
    - If access or required inputs are missing, stop with a concise missing-input checklist.
 
 ## Quick Reference
 
-| Request type | Required before proceeding | Approval gate |
+| Request type | Required before proceeding | Authorization |
 | --- | --- | --- |
-| Product price or variant update | Store domain, product/variant selector, price, currency, scope of variants/markets, `write_products` | Required |
-| Inventory change | Store domain, SKU/inventory item, location, quantity delta or absolute count, `write_inventory` | Required |
-| Discount creation | Code, type, value, dates/timezone, eligibility, limits, combinability, `write_discounts` | Required |
+| Product price or variant update | Store domain, product/variant selector, price, currency, scope of variants/markets, `write_products` | Actual granted write scope and intent |
+| Inventory change | Store domain, SKU/inventory item, location, quantity delta or absolute count, `write_inventory` | Actual granted write scope and intent |
+| Discount creation | Code, type, value, dates/timezone, eligibility, limits, combinability, `write_discounts` | Actual granted write scope and intent |
 | Order change report | Store domain, timezone, date window, changed-state definition, PII boundaries, `read_orders` | Not for read; ask before exposing sensitive fields |
-| Customer/order mutation | Exact order/customer, action, business reason, refund/fulfillment details, minimum write scope | Required |
+| Customer/order mutation | Exact order/customer, action, business reason, refund/fulfillment details, minimum write scope | Actual granted write scope and intent |
 
-## Confirmation Format for Writes
+## When a new decision is required
 
-Before any mutation, send:
+If the proposed action is not already specifically authorized, provide the exact scope for a decision:
 
 ```markdown
 I can make this Shopify change after you confirm:
@@ -81,7 +81,7 @@ I can make this Shopify change after you confirm:
 Reply `confirm` to proceed, or send corrections.
 ```
 
-Only proceed after an explicit confirmation that matches the proposed action. Urgency is not confirmation.
+An explicit authorized request that already specifies the intended action does not need duplicate confirmation. Urgency alone is not authorization. Protected activities and provider-required approvals remain protected.
 
 ## Common Mistakes
 
