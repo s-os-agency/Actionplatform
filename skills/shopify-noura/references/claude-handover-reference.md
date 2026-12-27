@@ -8,7 +8,7 @@ Available context:
 
 - Issue title: `Write skill: shopify-noura`
 - Issue description: `Create the shopify-noura skill based on the Claude handover reference.`
-- Prior agent summary: create a Noura Shopify operator skill with trigger conditions, input collection, operating playbook, safety/approval gates, response format, and guardrails.
+- Prior agent summary: create a Noura Shopify operator skill with trigger conditions, input collection, operating playbook, scope and ordinary authorization, response format, and guardrails.
 - Parent operating standard SEI-69: inspect issue/workspace context, validate tools before use, prefer specialized capabilities, report missing access or fallback paths, and verify tool-based work before completion.
 
 ## RED-phase baseline findings
@@ -36,4 +36,4 @@ When the original Claude handover becomes available:
 
 1. Add the exact source details here or link to the local source file.
 2. Replace any generic operating assumptions in `../SKILL.md` with Noura-specific rules.
-3. Preserve safety gates for Shopify mutations, PII, store identity, minimum scopes, and timezone handling unless the handover provides a stricter rule.
+3. Respect the actual authorized Shopify scope, PII, store identity, minimum scopes, and timezone; do not require a duplicate approval for an already authorized routine change.
