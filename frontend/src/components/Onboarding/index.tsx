@@ -21,6 +21,7 @@ export default function Onboarding() {
     goals: "",
   })
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState("")
 
   const steps = [
     {
@@ -58,9 +59,10 @@ export default function Onboarding() {
 
   async function finish() {
     setSaving(true)
+    setSaveError("")
     const token = localStorage.getItem("access_token")
     try {
-      await fetch("/api/v1/profile/", {
+      const response = await fetch("/api/v1/profile/", {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -68,8 +70,23 @@ export default function Onboarding() {
         },
         body: JSON.stringify({ ...data, onboarding_complete: true }),
       })
+      if (!response.ok) {
+        if (response.status === 401) {
+          localStorage.removeItem("access_token")
+          navigate({ to: "/login" })
+          return
+        }
+        setSaveError(
+          response.status === 403
+            ? "You don't have permission to save this profile."
+            : "We couldn't save your profile. Please try again.",
+        )
+        return
+      }
       navigate({ to: "/" })
     } catch {
+      setSaveError("We couldn't save your profile. Please try again.")
+    } finally {
       setSaving(false)
     }
   }
@@ -203,6 +220,12 @@ export default function Onboarding() {
             {saving ? "Saving…" : step < steps.length - 1 ? "Continue →" : "Enter the Platform →"}
           </button>
         </div>
+
+        {saveError && (
+          <p role="alert" style={{ color: "#FF5A6A", fontSize: "13px", marginTop: "12px" }}>
+            {saveError}
+          </p>
+        )}
 
         {/* Skip */}
         {step === 0 && (

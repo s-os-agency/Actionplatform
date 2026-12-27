@@ -19,8 +19,8 @@ OpenAPI.TOKEN = async () => {
 }
 
 const handleApiError = (error: Error) => {
-  // 401/403 = invalid/expired credentials → clear token and redirect to login
-  if (error instanceof ApiError && [401, 403].includes(error.status)) {
+  // A 403 is an authorization denial, not an invalid or expired session.
+  if (error instanceof ApiError && error.status === 401) {
     localStorage.removeItem("access_token")
     window.location.href = "/login"
   }

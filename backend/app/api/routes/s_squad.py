@@ -9,7 +9,7 @@ from typing import Literal
 import anthropic as anthropic_sdk
 import httpx
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import CurrentUser
 from app.core.ai import get_anthropic_client
@@ -34,10 +34,11 @@ PURPOSE = "s-squad-delivery"
 
 
 class SquadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     task: str = Field(min_length=1, max_length=4000)
     context: str = Field(default="", max_length=8000)
     action_id: str = Field(min_length=1, max_length=120)
-    secondary_validation: bool = False
 
 
 class SquadSeat(BaseModel):
@@ -52,6 +53,29 @@ class SquadResult(BaseModel):
     receipt_id: str
     answer: str
     mode: Literal["advisory"] = "advisory"
+
+
+def parse_gate_response(response: httpx.Response) -> tuple[dict[str, object], str | None]:
+    try:
+        response.raise_for_status()
+        decision = response.json()
+    except (httpx.HTTPError, ValueError):
+        logger.exception("Passport authority gate unavailable")
+        raise HTTPException(status_code=503, detail="Passport authority gate unavailable")
+
+    if not isinstance(decision, dict):
+        logger.error("Passport authority gate returned a non-object response")
+        raise HTTPException(status_code=503, detail="Invalid Passport authority gate response")
+
+    receipt_id: str | None = None
+    if decision.get("decision") == "allow":
+        candidate = decision.get("receipt_id")
+        if not isinstance(candidate, str) or not candidate.strip():
+            logger.error("Passport authority gate allowed without a receipt")
+            raise HTTPException(status_code=503, detail="Passport authority gate receipt missing")
+        receipt_id = candidate
+
+    return decision, receipt_id
 
 
 def owner_only(user: CurrentUser) -> None:
@@ -118,16 +142,16 @@ async def run_squad_seat(
                     "action_id": body.action_id,
                     "capability": capability,
                     "purpose": PURPOSE,
-                    "secondary_validation": body.secondary_validation,
+                    "secondary_validation": False,
                     "spend_amount": 0,
                     "requests_delegation": False,
                     "irreversible": False,
                 },
             )
-            decision = gate.json()
-        except (httpx.HTTPError, ValueError):
+        except httpx.HTTPError:
             logger.exception("Passport authority gate unavailable")
             raise HTTPException(status_code=503, detail="Passport authority gate unavailable")
+        decision, receipt_id = parse_gate_response(gate)
     if decision.get("decision") != "allow":
         raise HTTPException(
             status_code=403,
@@ -135,6 +159,8 @@ async def run_squad_seat(
                     "reasons": decision.get("reasons", []),
                     "receipt_id": decision.get("receipt_id")},
         )
+    if receipt_id is None:
+        raise HTTPException(status_code=503, detail="Passport authority gate receipt missing")
     if not settings.ANTHROPIC_API_KEY:
         raise HTTPException(status_code=503, detail="AI service not configured")
     system = (
@@ -164,5 +190,5 @@ async def run_squad_seat(
         raise HTTPException(status_code=502, detail="AI returned no text")
     return SquadResult(
         seat_id=seat_id, passport_id=passport_id,
-        receipt_id=str(decision["receipt_id"]), answer=answer,
+        receipt_id=receipt_id, answer=answer,
     )
