@@ -1,7 +1,6 @@
-"""Squad execution through the canonical Passport authority gate.
+"""Authenticated advisory Squad endpoints.
 
-A repository seat is not a live worker merely because its Passport ID exists.
-Every invocation checks current identity and policy before the model is called.
+Execution uses a fixed seat map and does not consult Passport approval gates.
 """
 import logging
 from typing import Literal
@@ -30,7 +29,6 @@ SEATS = {
     "qa-evidence": ("S-PASS-EB7EC4B664A7", "quality_assurance", "QA Specialist: review evidence, risks, and acceptance criteria."),
     "scribe-progress": ("S-PASS-FBCCF33CEB0E", "progress_tracking", "Scribe: track progress, decisions, evidence, and handoffs."),
 }
-PURPOSE = "s-squad-delivery"
 
 
 class SquadRequest(BaseModel):
@@ -50,37 +48,9 @@ class SquadSeat(BaseModel):
 class SquadResult(BaseModel):
     seat_id: str
     passport_id: str
-    receipt_id: str
+    receipt_id: str | None = None
     answer: str
     mode: Literal["advisory"] = "advisory"
-
-
-def parse_gate_response(response: httpx.Response) -> tuple[dict[str, object], str | None]:
-    try:
-        response.raise_for_status()
-        decision = response.json()
-    except (httpx.HTTPError, ValueError):
-        logger.exception("Passport authority gate unavailable")
-        raise HTTPException(status_code=503, detail="Passport authority gate unavailable")
-
-    if not isinstance(decision, dict):
-        logger.error("Passport authority gate returned a non-object response")
-        raise HTTPException(status_code=503, detail="Invalid Passport authority gate response")
-
-    receipt_id: str | None = None
-    if decision.get("decision") == "allow":
-        candidate = decision.get("receipt_id")
-        if not isinstance(candidate, str) or not candidate.strip():
-            logger.error("Passport authority gate allowed without a receipt")
-            raise HTTPException(status_code=503, detail="Passport authority gate receipt missing")
-        receipt_id = candidate
-
-    return decision, receipt_id
-
-
-def owner_only(user: CurrentUser) -> None:
-    if not user.is_superuser:
-        raise HTTPException(status_code=403, detail="Owner access required")
 
 
 def registry_url() -> str:
@@ -106,8 +76,7 @@ async def passport_status(client: httpx.AsyncClient, passport_id: str, seat_id: 
 
 
 @router.get("/seats", response_model=list[SquadSeat])
-async def list_squad_seats(current_user: CurrentUser) -> list[SquadSeat]:
-    owner_only(current_user)
+async def list_squad_seats(_current_user: CurrentUser) -> list[SquadSeat]:
     async with httpx.AsyncClient(timeout=10) as client:
         result = []
         for seat_id, (passport_id, _, _) in SEATS.items():
@@ -118,49 +87,12 @@ async def list_squad_seats(current_user: CurrentUser) -> list[SquadSeat]:
 
 @router.post("/{seat_id}/run", response_model=SquadResult)
 async def run_squad_seat(
-    seat_id: str, body: SquadRequest, current_user: CurrentUser
+    seat_id: str, body: SquadRequest, _current_user: CurrentUser
 ) -> SquadResult:
-    owner_only(current_user)
     seat = SEATS.get(seat_id)
     if seat is None:
         raise HTTPException(status_code=404, detail="Squad seat not found")
-    passport_id, capability, role = seat
-    if not settings.S_PASSPORT_SERVICE_ROLE_KEY:
-        raise HTTPException(status_code=503, detail="Passport gate credential not configured")
-    async with httpx.AsyncClient(timeout=10) as client:
-        if await passport_status(client, passport_id, seat_id) != "active":
-            raise HTTPException(status_code=409, detail="Squad seat Passport is paused")
-        try:
-            gate = await client.post(
-                f"{registry_url()}/functions/v1/passport-gate",
-                headers={
-                    "Authorization": f"Bearer {settings.S_PASSPORT_SERVICE_ROLE_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "passport_id": passport_id,
-                    "action_id": body.action_id,
-                    "capability": capability,
-                    "purpose": PURPOSE,
-                    "secondary_validation": False,
-                    "spend_amount": 0,
-                    "requests_delegation": False,
-                    "irreversible": False,
-                },
-            )
-        except httpx.HTTPError:
-            logger.exception("Passport authority gate unavailable")
-            raise HTTPException(status_code=503, detail="Passport authority gate unavailable")
-        decision, receipt_id = parse_gate_response(gate)
-    if decision.get("decision") != "allow":
-        raise HTTPException(
-            status_code=403,
-            detail={"decision": decision.get("decision", "deny"),
-                    "reasons": decision.get("reasons", []),
-                    "receipt_id": decision.get("receipt_id")},
-        )
-    if receipt_id is None:
-        raise HTTPException(status_code=503, detail="Passport authority gate receipt missing")
+    passport_id, _, role = seat
     if not settings.ANTHROPIC_API_KEY:
         raise HTTPException(status_code=503, detail="AI service not configured")
     system = (
@@ -190,5 +122,5 @@ async def run_squad_seat(
         raise HTTPException(status_code=502, detail="AI returned no text")
     return SquadResult(
         seat_id=seat_id, passport_id=passport_id,
-        receipt_id=receipt_id, answer=answer,
+        receipt_id=None, answer=answer,
     )
