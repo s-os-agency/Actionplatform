@@ -1,4 +1,4 @@
-"""Authenticated advisory Squad endpoints.
+"""Advisory Squad endpoints.
 
 Execution uses a fixed seat map and does not consult Passport approval gates.
 """
@@ -10,7 +10,6 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import CurrentUser
 from app.core.ai import get_anthropic_client
 from app.core.config import settings
 
@@ -76,7 +75,7 @@ async def passport_status(client: httpx.AsyncClient, passport_id: str, seat_id: 
 
 
 @router.get("/seats", response_model=list[SquadSeat])
-async def list_squad_seats(_current_user: CurrentUser) -> list[SquadSeat]:
+async def list_squad_seats() -> list[SquadSeat]:
     async with httpx.AsyncClient(timeout=10) as client:
         result = []
         for seat_id, (passport_id, _, _) in SEATS.items():
@@ -86,9 +85,7 @@ async def list_squad_seats(_current_user: CurrentUser) -> list[SquadSeat]:
 
 
 @router.post("/{seat_id}/run", response_model=SquadResult)
-async def run_squad_seat(
-    seat_id: str, body: SquadRequest, _current_user: CurrentUser
-) -> SquadResult:
+async def run_squad_seat(seat_id: str, body: SquadRequest) -> SquadResult:
     seat = SEATS.get(seat_id)
     if seat is None:
         raise HTTPException(status_code=404, detail="Squad seat not found")
